@@ -1,5 +1,5 @@
 (defsystem "middleware-headers"
-  :version "0.1.0"
+  :version "0.2.0"
   :description "middleware-protocol mixin RESPONSE-HEADERS-HANDLER: adds configured response headers the response lacks, also to streamed heads and short-circuit answers"
   :author "Nikolai Matiushev"
   :license "MIT"

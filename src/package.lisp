@@ -4,4 +4,7 @@
   (:documentation "RESPONSE-HEADERS-HANDLER, a middleware-protocol mixin for Clack requests
 (file header of headers.lisp).")
   (:export #:response-headers-handler
-           #:response-headers-handler-headers))
+           #:response-headers-handler-headers
+           #:invalid-response-header
+           #:invalid-response-header-headers
+           #:invalid-response-header-reason))

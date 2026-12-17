@@ -69,6 +69,46 @@
     (ok (equal '(500 (:content-type "text/plain" :x-frame-options "DENY") ("Internal error"))
                (funcall app (%env))))))
 
+(deftest response-headers-handler-sits-outside-error-handler
+  ;; #1: with ERROR-HANDLER outside, the mapped 500 went out without the
+  ;; configured headers. RESPONSE-HEADERS-HANDLER inherits ERROR-HANDLER, so it
+  ;; precedes it in every class precedence list and that order cannot be built.
+  (ok (subtypep 'response-headers-handler 'error-handler))
+  (ok (signals (make-handler '(error-handler response-headers-handler clack-handler)
+                             :app (lambda (env) (declare (ignore env)) (error 'test-error))
+                             :response-headers '(:x-frame-options "DENY"))))
+  (let ((cpl (closer-mop:class-precedence-list
+              (handler-class '(timing-handler response-headers-handler clack-handler)))))
+    (ok (< (position (find-class 'response-headers-handler) cpl)
+           (position (find-class 'error-handler) cpl)))))
+
+(deftest response-headers-handler-alone-lets-errors-through
+  (let ((app (clack-app
+              (make-handler '(response-headers-handler clack-handler)
+                            :app (lambda (env) (declare (ignore env)) (error 'test-error))
+                            :response-headers '(:x-frame-options "DENY")))))
+    (ok (signals (funcall app (%env)) 'test-error)
+        "no :error-function: the inherited error layer declines")))
+
+(deftest-parametrize response-headers-refuse-control-characters
+    ((configured)
+     :ids ("cr-lf-value" "lf-value" "nul-value" "cr-name" "odd-plist" "non-string-value")
+     ((list :x-a (format nil "1~C~CSet-Cookie: x=1" (code-char 13) (code-char 10))))
+     ((list :x-a (format nil "1~CX-B: 2" (code-char 10))))
+     ((list :x-a (format nil "1~C" (code-char 0))))
+     ((list (format nil "X-A~C" (code-char 13)) "1"))
+     ((list :x-a))
+     ((list :x-a #\a)))
+  (ok (signals (make-handler '(response-headers-handler function-handler)
+                             :function (constantly (list 200 '() '()))
+                             :response-headers configured)
+               'invalid-response-header))
+  (let ((handler (make-handler '(response-headers-handler function-handler)
+                               :function (constantly (list 200 '() '())))))
+    (ok (signals (setf (response-headers-handler-headers handler) configured)
+                 'invalid-response-header))
+    (ok (null (response-headers-handler-headers handler)) "the old value stays")))
+
 (defclass m-token-gate (handler) ())
 
 (defmethod handle :around ((handler m-token-gate) (request clack-request))
@@ -143,9 +183,9 @@
     (ok (equal '(:x-a "1") (response-headers-handler-headers handler)))
     (ok (eq :mapped (funcall (error-handler-function handler) nil nil)))
     (ok (= (length (closer-mop:class-slots (class-of handler)))
-           (reduce #'+ '(response-headers-handler timing-handler error-handler clack-handler)
+           (reduce #'+ '(response-headers-handler timing-handler clack-handler)
                    :key (lambda (name) (length (closer-mop:class-slots (find-class name))))))
-        "no two mixins share a slot")
+        "no two mixins share a slot (ERROR-HANDLER's are RESPONSE-HEADERS-HANDLER's)")
     (let ((request (make-instance 'clack-request :env (%env) :properties '(:p 1))))
       (ok (eql 1 (request-property request :p)))
       (ok (equal "/hello" (getf (clack-request-env request) :path-info))
